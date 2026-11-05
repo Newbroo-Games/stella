@@ -36,7 +36,11 @@
 using namespace elfEnvironment;
 
 namespace {
-  constexpr size_t TRANSACTION_QUEUE_CAPACITY = 16384;
+  // Newbroo, the ELF JIT: a function returns to this page (a branch to itself) rather than to RETURN_ADDR,
+  // which an M-profile core takes for an exception return; 0x2000-0x2fff lies between the stubs and the stack
+  constexpr uInt32 JIT_RETURN = 0x2000;
+  constexpr uInt32 JIT_PAGE = 0x1000;
+
   constexpr uInt32 ARM_RUNAHED_MIN = 3;
   constexpr uInt32 ARM_RUNAHED_MAX = 6;
 
@@ -428,11 +432,32 @@ std::pair<unique_ptr<uInt8[]>, size_t> CartridgeELF::getArmImage() const
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 inline uInt8 CartridgeELF::driveBus(uInt16 address, uInt8 value)
 {
-  auto* nextTransaction = myTransactionQueue.getNextTransaction(address,
-    mySystem->cycles() * myArmCyclesPer6502Cycle - myArmCyclesOffset);
-  if (nextTransaction) {
-    nextTransaction->setBusState(myIsBusDriven, myDriveBusValue);
-    syncArmTime(nextTransaction->timestamp);
+  if (myTwoCore || myJitOn) {
+    // Core 0 answers from the queue whatever core 1 has put there: no timestamps, and the ARM's
+    // clock stays at real time (no resync on the 6507's reads of the queue)
+    auto* nextTransaction = myTransactionQueue.getNextTransaction(address, ~uInt64{0});
+    if (nextTransaction)
+      nextTransaction->setBusState(myIsBusDriven, myDriveBusValue);
+    else if ((address & 0x1000) && myTransactionQueue.size() == 0 &&
+             (address & 0x1fff) == myTransactionQueue.getNextInjectAddress() &&
+             !myVcsLib.isSuspended()) {
+      // the 6507 wants the next byte and core 1 hasn't queued it: on the cart, a wrong byte
+      if (myStarves++ < 20) {
+        ostringstream s;
+        s << "ELF two-core: the queue ran dry at $" << std::hex << address << std::dec
+          << " (6507 cycle " << mySystem->cycles() << ")";
+        Logger::error(s.str());
+      }
+      if (myConfigStrictMode) FatalEmulationError::raise("ELF two-core: the queue ran dry");
+    }
+  }
+  else {
+    auto* nextTransaction = myTransactionQueue.getNextTransaction(address,
+      mySystem->cycles() * myArmCyclesPer6502Cycle - myArmCyclesOffset);
+    if (nextTransaction) {
+      nextTransaction->setBusState(myIsBusDriven, myDriveBusValue);
+      syncArmTime(nextTransaction->timestamp);
+    }
   }
 
   if (myIsBusDriven) value |= myDriveBusValue;
@@ -478,6 +503,24 @@ void CartridgeELF::parseAndLinkElf()
   } catch (const ElfLinker::ElfSymbolResolutionError& e) {
     throw runtime_error("failed to resolve ARM entrypoint" + string(e.what()));
   }
+
+  // Newbroo two-core mode: the ELF defines newbroo_elf_cores (a 32-bit 2, in its data or rodata)
+  myTwoCore = false;
+  try {
+    const auto sym = myLinker->findRelocatedSymbol(TWO_CORE_SYMBOL);
+    if (!sym.undefined && sym.segment &&
+        (*sym.segment == ElfLinker::SegmentType::rodata || *sym.segment == ElfLinker::SegmentType::data)) {
+      const uInt32 base = myLinker->getSegmentBase(*sym.segment);
+      if (sym.value >= base && sym.value + 4 <= base + myLinker->getSegmentSize(*sym.segment)) {
+        const uInt8* p = myLinker->getSegmentData(*sym.segment) + (sym.value - base);
+        const uInt32 cores = p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uInt32>(p[3]) << 24);
+        if (cores == 2) myTwoCore = true;
+        else Logger::error("ELF: newbroo_elf_cores is not 2: running on one core");
+      }
+    }
+  } catch (const ElfLinker::ElfSymbolResolutionError&) {
+  }
+  if (myTwoCore) Logger::info("ELF: Newbroo two-core mode");
 
   if (myLinker->getSegmentSize(ElfLinker::SegmentType::text) > TEXT_SIZE)
     throw runtime_error("text segment too large");
@@ -602,12 +645,20 @@ void CartridgeELF::callMain()
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void CartridgeELF::runArm()
 {
-  if (
-    (getArmCycles() >= (mySystem->cycles() + ARM_RUNAHED_MIN) * myArmCyclesPer6502Cycle) ||
-    myTransactionQueue.size() >= QUEUE_SIZE_LIMIT ||
-    myVcsLib.isSuspended()
-  )
+  if (myJitOn) {
+    runJit();
     return;
+  }
+
+  if (getArmCycles() >= (mySystem->cycles() + ARM_RUNAHED_MIN) * myArmCyclesPer6502Cycle)
+    return;
+
+  if (myTransactionQueue.size() >= myVcsLib.queueLimit() || myVcsLib.isSuspended()) {
+    // Two-core: core 1 waits (a full queue, a read not reached yet) and the time passes idle, so the
+    // game never gets it back as work
+    if (myTwoCore && getArmCycles() < getVcsCyclesArm()) syncArmTime(myCortexEmu.getCycles());
+    return;
+  }
 
   const auto cyclesGoal = static_cast<uInt32>(
     (mySystem->cycles() + ARM_RUNAHED_MAX) * myArmCyclesPer6502Cycle - getArmCycles());
@@ -634,6 +685,125 @@ void CartridgeELF::runArm()
         << std::hex << std::setw(8) << std::setfill('0') << myCortexEmu.getRegister(15)
         << "): " << CortexM0::describeError(err);
 
+      FatalEmulationError::raise(s.str());
+    }
+  }
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+void CartridgeELF::setupJit()
+{
+  myJitOn = false;
+  if (!myConfigJit) {
+    if (myJit) myJit->close();
+    return;
+  }
+  if (!ElfJit::available()) {
+    Logger::info("ELF: no Unicorn library (unicorn.dll): the ARM interpreter");
+    return;
+  }
+  if (!myJit) myJit = make_unique<ElfJit>();
+  if (!myJit->open()) return;
+
+  if (!myJitStubPage) {
+    myJitStubPage = make_unique<uInt8[]>(STUB_SIZE);
+    for (uInt32 i = 0; i < STUB_SIZE; i += 2) {   // every stub: BX LR, run when the handler lets it
+      myJitStubPage[i] = 0x70;
+      myJitStubPage[i + 1] = 0x47;
+    }
+    myJitReturnPage = make_unique<uInt8[]>(JIT_PAGE);
+    for (uInt32 i = 0; i < JIT_PAGE; i += 2) {    // B . (never run: the run stops on reaching it)
+      myJitReturnPage[i] = 0xfe;
+      myJitReturnPage[i + 1] = 0xe7;
+    }
+    myJitPeriphPage = make_unique<uInt8[]>(PERIPHERIALS_SIZE);   // (reads 0, as the fallback's)
+  }
+
+  const bool ok =
+    myJit->map(ADDR_STACK_BASE, STACK_SIZE, mySectionStack.get(), false) &&
+    myJit->map(ADDR_TEXT_BASE, TEXT_SIZE, mySectionText.get(), true) &&
+    myJit->map(ADDR_DATA_BASE, DATA_SIZE, mySectionData.get(), true) &&     // (code runs from data:
+    myJit->map(ADDR_RODATA_BASE, RODATA_SIZE, mySectionRodata.get(), true) &&   // .RamFunc, as the interpreter allows)
+    myJit->map(ADDR_TABLES_BASE, TABLES_SIZE, mySectionTables.get(), false) &&
+    myJit->map(ADDR_STUB_BASE, STUB_SIZE, myJitStubPage.get(), true) &&
+    myJit->map(JIT_RETURN, JIT_PAGE, myJitReturnPage.get(), true) &&
+    myJit->map(ADDR_PERIPHERIALS_BASE, PERIPHERIALS_SIZE, myJitPeriphPage.get(), false) &&
+    myJit->hookStubs(ADDR_STUB_BASE, ADDR_STUB_BASE + STUB_SIZE - 1,
+                     [this](uInt32 address, string& error) { return jitStub(address, error); });
+
+  if (!ok) {
+    myJit->close();
+    Logger::error("ELF: Unicorn could not map the ELF: the ARM interpreter");
+    return;
+  }
+  myJitOn = true;
+  Logger::info("ELF: the ARM run by Unicorn (elf.jit)");
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+bool CartridgeELF::jitStub(uInt32 address, string& error)
+{
+  // The vcsLib call as the interpreter makes it: its arguments through myCortexEmu, its result back
+  for (int r = 0; r < 4; r++) myCortexEmu.setRegister(r, myJit->reg(r));
+
+  uInt16 value = 0;
+  uInt8 op = 0;
+  const CortexM0::err_t err = myVcsLib.fetch16(address, value, op, myCortexEmu);
+
+  if (err) {
+    if (CortexM0::getErrCustom(err) != ERR_STOP_EXECUTION) {
+      ostringstream s;
+      s << "vcsLib call at 0x" << std::hex << address << ": " << CortexM0::describeError(err);
+      error = s.str();
+    }
+    return false;
+  }
+
+  myJit->setReg(0, myCortexEmu.getRegister(0));
+  return true;
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+void CartridgeELF::runJit()
+{
+  if (myTransactionQueue.size() >= myVcsLib.queueLimit() || myVcsLib.isSuspended()) return;
+  if (mySystem->cycles() < myJitHoldUntil) return;
+
+  for (int r = 0; r < 15; r++) {
+    const uInt32 v = myCortexEmu.getRegister(r);
+    myJit->setReg(r, v == RETURN_ADDR ? (JIT_RETURN | 1) : v);
+  }
+
+  string error;
+  const ElfJit::Result result = myJit->run(myCortexEmu.getRegister(15) - 2, JIT_RETURN, error);
+
+  for (int r = 0; r < 15; r++) {
+    const uInt32 v = myJit->reg(r);
+    myCortexEmu.setRegister(r, v == (JIT_RETURN | 1) ? RETURN_ADDR : v);
+  }
+  myCortexEmu.setPc(myJit->reg(15));
+
+  // what Unicorn wrote, for a saved state
+  myCortexEmu.markDirty(ADDR_STACK_BASE, STACK_SIZE);
+  myCortexEmu.markDirty(ADDR_DATA_BASE, static_cast<uInt32>(myLinker->getSegmentSize(ElfLinker::SegmentType::data)));
+
+  switch (result) {
+    case ElfJit::Result::blocked:
+      return;
+
+    case ElfJit::Result::timedOut:      // an ARM loop with no vcsLib call: a frame's 6507 time before the next
+      myJitHoldUntil = mySystem->cycles() + 262 * 76;   // slice, so Stella keeps running
+      return;
+
+    case ElfJit::Result::returned:
+      if (myExecutionStage == ExecutionStage::main) FatalEmulationError::raise("return from elf_main");
+      switchExecutionStage();
+      return;
+
+    default: {
+      ostringstream s;
+      s << "error executing ARM code (Unicorn, PC = 0x" << std::hex << std::setw(8) << std::setfill('0')
+        << myJit->reg(15) << "): " << error;
       FatalEmulationError::raise(s.str());
     }
   }
@@ -718,6 +888,7 @@ void CartridgeELF::setupConfig()
 
   myConfigStrictMode = devMode && mySettings.getBool("dev.thumb.trapfatal");
   myConfigMips = devMode ? mySettings.getInt("dev.arm.mips") : MIPS_MAX;
+  myConfigJit = !devMode && mySettings.getBool("elf.jit");
   myConfigSystemType = determineSystemType(myProperties);
 }
 
@@ -748,6 +919,11 @@ void CartridgeELF::resetWithConfig()
 
   setupMemoryMap(myConfigStrictMode);
   myCortexEmu.reset();
+
+  setupJit();
+  myVcsLib.setQueueLimit((myTwoCore || myJitOn) ? TWO_CORE_QUEUE_SIZE_LIMIT : QUEUE_SIZE_LIMIT);
+  myJitHoldUntil = 0;
+  myStarves = 0;
 
   myTransactionQueue
     .reset()

@@ -14,6 +14,8 @@ Added to 7.0c:
 | `-rawstream <file\|->` | every frame, audio sample and the console RAM, raw, for outside tools | [docs/rawstream.md](docs/rawstream.md) |
 | `-inputscript <file>` | joystick and console switch input at given frames, the same in every run | `src/emucore/InputScript.hxx` |
 | 3EX fix | 3EX RAM banks at 64K and above no longer land on lower banks (stella-emu/stella#1177) | |
+| ELF two-core mode | an ELF that defines `const uint32_t newbroo_elf_cores = 2;` may queue a whole frame ahead and think while the picture streams (a cart whose second core feeds the bus); developer settings report a queue that runs dry | `src/emucore/CartELF.hxx` |
+| `-elf.jit <1\|0>` | in player settings (on by default), an ELF's ARM code runs under [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0) when `unicorn.dll` is beside Stella: about six times as fast as the interpreter, with no ARM speed limit; developer settings keep the interpreter and `dev.arm.mips` for timing | `src/emucore/elf/ElfJit.hxx` |
 
 Everything else is Stella 7.0c as released. The Stella Team's own text
 follows.

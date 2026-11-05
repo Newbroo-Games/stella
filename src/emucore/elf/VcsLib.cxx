@@ -238,7 +238,7 @@ CortexM0::err_t VcsLib::fetch16(uInt32 address, uInt16& value, uInt8& op, Cortex
   uInt32 arg = 0;
   CortexM0::err_t err = CortexM0::ERR_NONE;
 
-  if (myTransactionQueue.size() >= elfEnvironment::QUEUE_SIZE_LIMIT)
+  if (myTransactionQueue.size() >= myQueueLimit)
     return CortexM0::errCustom(ERR_STOP_EXECUTION);
 
   myTransactionQueue.setTimestamp(cortex.getCycles());

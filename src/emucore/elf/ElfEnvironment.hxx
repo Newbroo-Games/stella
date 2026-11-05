@@ -117,6 +117,13 @@ namespace elfEnvironment {
 
   constexpr uInt32 QUEUE_SIZE_LIMIT = 10;
 
+  // Newbroo two-core mode (and the ELF JIT): how far the ARM may fill the queue ahead of the 6507 (a
+  // frame's picture and more), and the queue's capacity: the room left is for one stub's transactions
+  // after the limit check (vcsCopyOverblankToRiotRam's are about 250)
+  constexpr uInt32 TWO_CORE_QUEUE_SIZE_LIMIT = 65536 - 1024;
+  constexpr size_t TRANSACTION_QUEUE_CAPACITY = 65536;
+  constexpr const char* TWO_CORE_SYMBOL = "newbroo_elf_cores";
+
   enum class SystemType: uInt8 {ntsc, pal, pal60};
 
   vector<ElfLinker::ExternalSymbol> externalSymbols(SystemType systemType);

@@ -6,7 +6,8 @@ MODULE_OBJS = \
 	src/emucore/elf/ElfUtil.o \
 	src/emucore/elf/ElfEnvironment.o \
 	src/emucore/elf/BusTransactionQueue.o \
-	src/emucore/elf/VcsLib.o
+	src/emucore/elf/VcsLib.o \
+	src/emucore/elf/ElfJit.o
 
 MODULE_TEST_OBJS = \
 	src/emucore/elf/ElfUtil.o \

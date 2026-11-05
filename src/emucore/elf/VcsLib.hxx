@@ -57,6 +57,10 @@ class VcsLib: public CortexM0::BusTransactionDelegate, public Serializable {
     void vcsNop2n(uInt16 n);
     void vcsLda2(uInt8 value);
 
+    // How many transactions the ARM may queue ahead (QUEUE_SIZE_LIMIT, or the two-core mode's)
+    void setQueueLimit(uInt32 limit) { myQueueLimit = limit; }
+    uInt32 queueLimit() const { return myQueueLimit; }
+
   private:
     static CortexM0::err_t returnFromStub(uInt16& value, uInt8& op) {
       constexpr uInt16 BX_LR = 0x4770;
@@ -83,6 +87,8 @@ class VcsLib: public CortexM0::BusTransactionDelegate, public Serializable {
     uInt8 myCurrentValue{0};
 
     Random myRand;
+
+    uInt32 myQueueLimit{10};
 
   private:
     VcsLib(const VcsLib&) = delete;

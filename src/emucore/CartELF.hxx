@@ -25,6 +25,7 @@
 #include "ElfParser.hxx"
 #include "BusTransactionQueue.hxx"
 #include "VcsLib.hxx"
+#include "ElfJit.hxx"
 #include "System.hxx"
 
 class ElfLinker;
@@ -148,6 +149,11 @@ class CartridgeELF: public Cartridge {
 
     void runArm();
 
+    // Newbroo: the ARM run by Unicorn (ElfJit) in player settings
+    void setupJit();
+    void runJit();
+    bool jitStub(uInt32 address, string& error);
+
   private:
     ByteBuffer myImage;
     size_t myImageSize{0};
@@ -186,6 +192,24 @@ class CartridgeELF: public Cartridge {
 
     ExecutionStage myExecutionStage{ExecutionStage::boot};
     uInt32 myInitFunctionIndex{0};
+
+    // Newbroo two-core mode (an ELF that defines newbroo_elf_cores = 2): the cart's core 0 feeds the
+    // 6507 from a queue a frame deep while core 1 runs the game, so the game may think while the
+    // picture streams.  The ARM's clock still runs at real time; time spent waiting on a full queue or
+    // a read is lost, as on the cart.  A fetch the queue can't answer is a starve (reported).
+    bool myTwoCore{false};
+    uInt64 myStarves{0};
+
+    // Newbroo: the ARM run by Unicorn (elf.jit, player settings only: the developer settings keep the
+    // interpreter and its ARM speed for timing checks).  Unicorn counts no time: the ARM runs as fast as
+    // it can, its queue a frame deep, so a game is held only by its reads and the overblank, as on a cart
+    // fast enough.  Unicorn executes; myCortexEmu keeps the registers between runs (the debugger, states)
+    // on the same section buffers.
+    bool myConfigJit{false};
+    bool myJitOn{false};
+    uInt64 myJitHoldUntil{0};   // (after the watchdog stopped a run: the 6507 cycle it carries on from)
+    unique_ptr<ElfJit> myJit;
+    unique_ptr<uInt8[]> myJitStubPage, myJitReturnPage, myJitPeriphPage;
 
   private:
     // Following constructors and assignment operators not supported

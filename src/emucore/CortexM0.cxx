@@ -671,6 +671,18 @@ void CortexM0::saveDirtyRegions(Serializer& out) const
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+void CortexM0::markDirty(uInt32 address, uInt32 size)
+{
+  if (size == 0) return;
+  MemoryRegion& region = myRegions[myPageMap[address / PAGE_SIZE]];
+  if (region.type != MemoryRegionType::directData && region.type != MemoryRegionType::directCode) return;
+  const uInt32 last = std::min(address + size - 1, region.base + region.size - 1);
+  region.dirty = true;
+  region.accessWatermarkLow = std::min(address, region.accessWatermarkLow);
+  region.accessWatermarkHigh = std::max(last, region.accessWatermarkHigh);
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 void CortexM0::loadDirtyRegions(Serializer& in)
 {
   for (size_t i = 0; i < myNextRegionIndex; i++)

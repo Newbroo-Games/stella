@@ -123,6 +123,9 @@ class CortexM0: public Serializable
     bool load(Serializer& in) override;
     void saveDirtyRegions(Serializer& out) const;
     void loadDirtyRegions(Serializer& in);
+    // Newbroo: the bytes from address to address + size - 1 written by someone else (the ELF JIT),
+    // so a saved state holds them
+    void markDirty(uInt32 address, uInt32 size);
 
     CortexM0& reset();
     CortexM0& setPc(uInt32 pc);

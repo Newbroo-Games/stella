@@ -324,6 +324,7 @@ Settings::Settings()
 #endif
 
   setTemporary("elf.dump", false);
+  setPermanent("elf.jit", "true");   // Newbroo: an ELF's ARM run by Unicorn in player settings
   setTemporary("rawstream", "");
   setTemporary("inputscript", "");
 
