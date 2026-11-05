@@ -1,7 +1,7 @@
 # Stella 7.0c, Newbroo Games build
 
 This branch (`newbroo-7.0c`) is Stella 7.0c with additions by Newbroo Games;
-it reports its version as `7.0c-nb1`. It is not an official Stella release, and the Stella Team does not support
+it reports its version as `7.0c-nb2`. It is not an official Stella release, and the Stella Team does not support
 it. Please report problems with this build at
 [Newbroo-Games/stella](https://github.com/Newbroo-Games/stella/issues), not on
 the Stella issue tracker.
