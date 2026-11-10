@@ -40,10 +40,8 @@ class System;
 
   The outer register starts at 0, so a 3E+ ROM runs unchanged.
 
-  Unlike Stella's 3E+, the switches are decoded as the board would:
-    - exactly $002F, $003E and $003F (a write to $103F doesn't switch);
-    - the board has no read/write line, so a read there switches too, to
-      whatever is on the bus (this class uses the TIA's value).
+  Only a write to exactly $002F, $003E or $003F switches: unlike this
+  Stella's 3E+, a write to $103F doesn't, and a read never does.
 
   @author  Newbroo Games
 */

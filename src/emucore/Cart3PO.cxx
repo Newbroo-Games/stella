@@ -67,15 +67,10 @@ bool Cartridge3PO::checkSwitchBank(uInt16 address, uInt8 value)
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 uInt8 Cartridge3PO::peek(uInt16 address)
 {
+  // A read never switches, as in upstream's 3E+ (e41b4c64e); games never
+  // read $2F, $3E or $3F
   if(!(address & 0x1000))  // TIA access
-  {
-    // No read/write line: a read of $2F, $3E or $3F switches to what's on
-    // the bus
-    const uInt8 value = mySystem->tia().peek(address);
-
-    checkSwitchBank(address, value);
-    return value;
-  }
+    return mySystem->tia().peek(address);
 
   return CartridgeEnhanced::peek(address);
 }
