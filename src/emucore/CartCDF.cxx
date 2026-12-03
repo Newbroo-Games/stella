@@ -146,6 +146,7 @@ void CartridgeCDF::setInitialState()
   myBankOffset = myJMPoperandAddress = 0;
   myFastJumpActive = myFastJumpStream = 0;
   myLDAXYimmediateOperandAddress = LDAXY_OVERRIDE_INACTIVE;
+  myLDAXYarmCycle = 0;
 
   CartridgeARM::setInitialState();
 }
@@ -267,15 +268,18 @@ uInt8 CartridgeCDF::peek(uInt16 address)
 
   // Do a FAST FETCH LDA# if:
   //  1) in Fast Fetch mode
-  //  2) peeking the operand of an LDA # instruction
+  //  2) peeking the operand of an LDA # instruction: the address after the
+  //     A9 (A2, A0) and on the very next bus cycle, as the real cart does
   //  3) peek value is between myDSfetcherOffset and myDSfetcherOffset+34 inclusive
   bool fastfetch = false;
   if (myFastFetcherOffset)
     fastfetch = (FAST_FETCH_ON(myMode) && myLDAXYimmediateOperandAddress == address
+                 && mySystem->cycles() == myLDAXYarmCycle + 1
                  && peekvalue >= myRAM[myFastFetcherOffset]
                  && peekvalue <= myRAM[myFastFetcherOffset]+myAmplitudeStream);
   else
     fastfetch = (FAST_FETCH_ON(myMode) && myLDAXYimmediateOperandAddress == address
+                 && mySystem->cycles() == myLDAXYarmCycle + 1
                  && peekvalue <= myAmplitudeStream);
   if (fastfetch)
   {
@@ -364,7 +368,10 @@ uInt8 CartridgeCDF::peek(uInt16 address)
     if ((peekvalue == 0xA9) ||
         (myLDXenabled && peekvalue == 0xA2 ) ||
         (myLDYenabled && peekvalue == 0xA0))
+    {
       myLDAXYimmediateOperandAddress = address + 1;
+      myLDAXYarmCycle = mySystem->cycles();
+    }
   }
 
   return peekvalue;
@@ -567,6 +574,7 @@ bool CartridgeCDF::save(Serializer& out) const
 
     // operand addresses
     out.putShort(myLDAXYimmediateOperandAddress);
+    out.putLong(myLDAXYarmCycle);
     out.putShort(myJMPoperandAddress);
 
     // Harmony RAM
@@ -609,6 +617,7 @@ bool CartridgeCDF::load(Serializer& in)
 
     // Address of LDA # operand
     myLDAXYimmediateOperandAddress = in.getShort();
+    myLDAXYarmCycle = in.getLong();
     myJMPoperandAddress = in.getShort();
 
     // Harmony RAM

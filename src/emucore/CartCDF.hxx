@@ -348,6 +348,12 @@ class CartridgeCDF : public CartridgeARM
     // or for CDFJ+ variations if A0 (LDY #) or A2 (LDX #)
     uInt16 myLDAXYimmediateOperandAddress{LDAXY_OVERRIDE_INACTIVE};
 
+    // System cycle of the peek that set myLDAXYimmediateOperandAddress.
+    // The real cart only overrides the byte read on the very next bus cycle,
+    // so an A9/A2/A0 operand followed by a zero page or TIA access (which
+    // never reaches the cart) must not override the next cart read.
+    uInt64 myLDAXYarmCycle{0};
+
     // Some CDFJ+ drivers also override LDX # and/or LDY # for fast fetcher
     // use. These flag if this has been done.
     bool myLDXenabled{false};
