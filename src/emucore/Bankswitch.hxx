@@ -85,7 +85,7 @@ class Bankswitch
       {    0_KB,   4_KB },    // _2K
       {    8_KB, 512_KB },    // _3E
       {    8_KB, 512_KB },    // _3EX
-      {    8_KB,  64_KB },    // _3EP
+      {    8_KB, 512_KB },    // _3EP
       {    8_KB, 512_KB },    // _3F
       {   64_KB,  64_KB },    // _4A50
       {    4_KB,   4_KB },    // _4K

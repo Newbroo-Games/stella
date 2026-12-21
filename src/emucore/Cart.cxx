@@ -247,6 +247,11 @@ uInt16 Cartridge::bankOrigin(uInt16 bank, uInt16 PC) const
     count[PC >> 13U]++;
   for(uInt16 addr = 0x0000; addr < bankSize(bank); ++addr)
   {
+    // RAM banks can be smaller than ROM banks (e.g. 3E+), then the offset of a
+    // high RAM bank is past the end of the access flags
+    if(offset + addr >= myAccessSize)
+      break;
+
     const Device::AccessType flags = myRomAccessBase[offset + addr];
     // only count really accessed addresses
     if(Bitmask::Enum{flags}.any_of(~Device::ROW))

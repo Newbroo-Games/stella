@@ -57,6 +57,12 @@ class Cartridge3EPlusWidget : public CartridgeEnhancedWidget
     std::array<ButtonWidget*, 4> myBankCommit{nullptr};
     std::array<EditTextWidget*, 8> myBankState{nullptr};
 
+    // Only for ROM images with outer banks
+    LabelWidget* myRomOuterLbl{nullptr};
+    LabelWidget* myRamOuterLbl{nullptr};
+    EditTextWidget* myRomOuterState{nullptr};
+    EditTextWidget* myRamOuterState{nullptr};
+
     struct Cmd {
       static constexpr GuiCmd::Code
         RomRamChanged = GuiCmd::of("Cartridge3EPlusWidget.RomRamChanged"),

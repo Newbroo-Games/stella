@@ -46,16 +46,22 @@ string Cartridge3EPlusWidget::description()
                           U32(image[0x400 - 4])) / 0x1000) * 0x1000;
 
   return std::format(
-    "3E+ cartridge - (1{}64K ROM + RAM)\n"
+    "3E+ cartridge - (1{}512K ROM + RAM)\n"
     "  {} 1K ROM banks + {} 512b RAM banks\n"
     "  mapped into four segments\n"
     "ROM bank & segment selected by writing to $3F\n"
     "RAM bank & segment selected by writing to $3E\n"
+    "{}"
     "  Lower 512b of segment for read access\n"
     "  Upper 512b of segment for write access\n"
     "Startup bank = -1/-1/-1/0 (ROM)\n"
     "Bank RORG = ${:04X}\n",
-    ELLIPSIS, numRomBanks, numRamBanks, start);
+    ELLIPSIS, numRomBanks, numRamBanks,
+    myCart3EP.hasOuterBanks()
+      ? "Upper ROM bank bits selected by writing to $2F\n"
+        "Upper RAM bank bits selected by writing to $2E\n"
+      : "",
+    start);
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -82,8 +88,11 @@ void Cartridge3EPlusWidget::createBankWidgets()
     mySegLbl[seg] = new LabelWidget(_boss, _font,
         std::format("Set segment {} as", seg));
 
-    CartridgeEnhancedWidget::bankList(std::max(myCart.romBankCount(), myCart.ramBankCount()),
-                                      seg, items);
+    // One list for both types, the type is selected separately
+    const uInt16 numBanks = std::max(myCart.romBankCount(), myCart.ramBankCount());
+    for(uInt16 bank = 0; bank < numBanks; ++bank)
+      VarList::push_back(items, std::format("{}{}", bank < 10 ? " #" : "#", bank));
+
     myBankWidgetLbl[seg] = new LabelWidget(_boss, _font, "Bank");
     myBankWidgets[seg] = new PopUpWidget(_boss, _font, items,
                                          CartridgeEnhancedWidget::Cmd::BankChanged);
@@ -115,6 +124,17 @@ void Cartridge3EPlusWidget::createBankWidgets()
         std::format("${}-${}", Base::hex4(addr2), Base::hex4(addr2 + 0x1FF)));
     myBankState[bank_off + 1] = new EditTextWidget(_boss, _font, 1);
     myBankState[bank_off + 1]->setEditable(false, true);
+  }
+
+  if(myCart3EP.hasOuterBanks())
+  {
+    myRomOuterLbl = new LabelWidget(_boss, _font, "ROM outer bank ($2F)");
+    myRomOuterState = new EditTextWidget(_boss, _font, 1);
+    myRomOuterState->setEditable(false, true);
+
+    myRamOuterLbl = new LabelWidget(_boss, _font, "RAM outer bank ($2E)");
+    myRamOuterState = new EditTextWidget(_boss, _font, 1);
+    myRamOuterState->setEditable(false, true);
   }
 }
 
@@ -164,6 +184,18 @@ void Cartridge3EPlusWidget::layoutBankSelect(GUI::BoxLayout& col) const
     col.addAuto(std::move(block));
     col.addSpace(VGAP * 2);
   }
+
+  if(myCart3EP.hasOuterBanks())
+  {
+    std::vector<LabeledControl> outers;
+    outers.emplace_back(myRomOuterLbl);
+    outers.emplace_back(myRamOuterLbl);
+    GUI::alignLabels(outers);
+
+    col.addAuto(labeledRow(myRomOuterLbl, myRomOuterState, 0, 0, true));
+    col.addSpace(VGAP);
+    col.addAuto(labeledRow(myRamOuterLbl, myRamOuterState, 0, 0, true));
+  }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -199,7 +231,7 @@ void Cartridge3EPlusWidget::handleCommand(CommandSender* sender, GuiCmd::Code cm
          myBankType[segment]->getSelected() < 0)
         return;
 
-      const uInt8 bank = myBankWidgets[segment]->getSelected();
+      const uInt16 bank = myBankWidgets[segment]->getSelected();
 
       myCart.unlockHotspots();
 
@@ -231,25 +263,31 @@ void Cartridge3EPlusWidget::updateUIState()
     if(bank >= myCart.romBankCount()) // was RAM mapped here?
     {
       const uInt16 ramBank = bank - myCart.romBankCount();
+      const uInt32 offset = U32(ramBank) << myCart3EP.myRamBankShift;
 
-      myBankState[bank_off]->setText(std::format("RAM @ ${} (R)",
-          Base::hex4(ramBank << myCart3EP.myBankShift)));
-      myBankState[bank_off + 1]->setText(std::format("RAM @ ${} (W)",
-          Base::hex4((ramBank << myCart3EP.myBankShift) + myCart3EP.myBankSize)));
+      myBankState[bank_off]->setText(std::format("RAM @ ${:04X} (R)", offset));
+      myBankState[bank_off + 1]->setText(std::format("RAM @ ${:04X} (W)", offset));
 
       myBankWidgets[seg]->setSelectedIndex(ramBank);
       myBankType[seg]->setSelected("RAM");
     }
     else
     {
-      myBankState[bank_off]->setText(std::format("ROM @ ${}",
-          Base::hex4(bank << myCart3EP.myBankShift)));
-      myBankState[bank_off + 1]->setText(std::format("ROM @ ${}",
-          Base::hex4((bank << myCart3EP.myBankShift) + myCart3EP.myBankSize)));
+      const uInt32 offset = U32(bank) << myCart3EP.myBankShift;
+
+      myBankState[bank_off]->setText(std::format("ROM @ ${:04X}", offset));
+      myBankState[bank_off + 1]->setText(std::format("ROM @ ${:04X}",
+          offset + myCart3EP.myBankSize));
 
       myBankWidgets[seg]->setSelectedIndex(bank);
       myBankType[seg]->setSelected("ROM");
     }
+  }
+
+  if(myCart3EP.hasOuterBanks())
+  {
+    myRomOuterState->setText(std::format("{}", myCart3EP.myRomOuter));
+    myRamOuterState->setText(std::format("{}", myCart3EP.myRamOuter));
   }
 }
 
