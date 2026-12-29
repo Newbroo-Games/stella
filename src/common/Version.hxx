@@ -18,7 +18,7 @@
 #ifndef VERSION_HXX
 #define VERSION_HXX
 
-#define STELLA_VERSION "7.0c-nb3"
+#define STELLA_VERSION "7.0c-nb4"
 #define STELLA_BUILD "8005"
 
 #endif

@@ -1,7 +1,7 @@
 # Stella 7.0c, Newbroo Games build
 
 This branch (`newbroo-7.0c`) is Stella 7.0c with additions by Newbroo Games;
-it reports its version as `7.0c-nb3`. It is not an official Stella release, and the Stella Team does not support
+it reports its version as `7.0c-nb4`. It is not an official Stella release, and the Stella Team does not support
 it. Please report problems with this build at
 [Newbroo-Games/stella](https://github.com/Newbroo-Games/stella/issues), not on
 the Stella issue tracker.
@@ -11,6 +11,8 @@ Added to 7.0c:
 | Addition | What it is | Spec |
 |---|---|---|
 | 3PO | 3E+ with an outer bank register: up to 16MB of ROM, every 3E+ game runs unchanged | coming |
+| 3E+ to 512K | 3E+ games over 64K: `$2F` and `$2E` hold the upper bits of the ROM and RAM bank, for up to 512K of ROM and 256K of RAM; games up to 64K run as before | `src/emucore/Cart3EPlus.hxx` |
+| Bigger files | a ROM file of any type may be up to 16MB (7.0c: 512K) | |
 | `-rawstream <file\|->` | every frame, audio sample and the console RAM, raw, for outside tools | [docs/rawstream.md](docs/rawstream.md) |
 | `-inputscript <file>` | joystick and console switch input at given frames, the same in every run | `src/emucore/InputScript.hxx` |
 | 3EX fix | 3EX RAM banks at 64K and above no longer land on lower banks (stella-emu/stella#1177) | |
