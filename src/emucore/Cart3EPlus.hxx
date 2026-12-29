@@ -42,7 +42,8 @@ class System;
   The destination segment (0-3) is held in the top bits of the value written to
   $3E (for RAM switching) or $3F (for ROM switching). The low 6 bits give
   the actual bank number (0-63) corresponding to 512 byte blocks for RAM and
-  1024 byte blocks for ROM. The maximum size is therefore 32K RAM and 64K ROM.
+  1024 byte blocks for ROM. That reaches 32K RAM and 64K ROM; the outer bank
+  registers (see below) extend this to 256K RAM and 512K ROM.
 
   D7D6         indicate the segment number (0-3)
   D5D4D3D2D1D0 indicate the actual # (0-63) from the image/ram
@@ -79,6 +80,20 @@ class System;
   1  0                 switch a 512 byte RAM bank xxxxxx to $F800 with write @ $FA00
   1  1                 switch a 512 byte RAM bank xxxxxx to $FC00 with write @ $FE00
 
+  Outer bank registers (ROM images larger than 64K only):
+  A write to $2F stores the upper 3 bits of the ROM bank number, a write to $2E
+  the upper 3 bits of the RAM bank number. Neither switches anything by itself;
+  they are used by all following writes to $3F and $3E:
+
+  ROM bank = (last value written to $2F) * 64 + D5..D0 of the value written to $3F
+  RAM bank = (last value written to $2E) * 64 + D5..D0 of the value written to $3E
+
+  Can handle 512 x 1K ROM banks (512K total) and 512 x 512 byte RAM banks (256K
+  total). ROM banks past the end of the image wrap around. Both registers are 0
+  after a reset.
+
+  For ROM images up to 64K the registers do not exist and there is 32K RAM.
+
   @author  Thomas Jentzsch and Stephen Anthony
 */
 
@@ -96,14 +111,23 @@ class Cartridge3EPlus: public Cartridge3E
       @param settings  A reference to the various settings (read-only)
       @param bsSize    The size specified by the bankswitching scheme
                        (where 0 means variable-sized ROM)
+      @param outerBanks  Whether images larger than 64K get the outer bank
+                       registers and 256K RAM (3PO has its own register)
     */
     Cartridge3EPlus(const ByteBuffer& image, size_t size, string_view md5,
-                    const Settings& settings, size_t bsSize = 0);
+                    const Settings& settings, size_t bsSize = 0,
+                    bool outerBanks = true);
     ~Cartridge3EPlus() override = default;
 
   public:
     /** Reset device to its power-on state */
     void reset() override;
+
+    uInt8 peek(uInt16 address) override;
+    bool poke(uInt16 address, uInt8 value) override;
+
+    bool save(Serializer& out) const override;
+    bool load(Serializer& in) override;
 
     /**
       Get a descriptor for the device name (used in error checking).
@@ -148,6 +172,26 @@ class Cartridge3EPlus: public Cartridge3E
 
     // RAM size
     static constexpr size_t RAM_SIZE = RAM_BANKS << (BANK_SHIFT - 1); // = 32K = 0x8000;
+
+    // The largest ROM without outer banks
+    static constexpr size_t MAX_INNER_ROM = 64_KB;
+
+    // The outer bank registers have 3 bits
+    static constexpr uInt8 OUTER_MASK = 0b111;
+
+    // The size of extra RAM with outer banks
+    static constexpr uInt16 OUTER_RAM_BANKS = RAM_BANKS * (OUTER_MASK + 1);  // = 512
+    static constexpr size_t OUTER_RAM_SIZE = RAM_SIZE * (OUTER_MASK + 1);    // = 256K
+
+  private:
+    // Only for images which the 6 bits written to $3F cannot fully address
+    const bool myHasOuterBanks{false};
+
+    // Upper bits of the ROM bank number ($2F)
+    uInt8 myRomOuter{0};
+
+    // Upper bits of the RAM bank number ($2E)
+    uInt8 myRamOuter{0};
 
   private:
     // Following constructors and assignment operators not supported

@@ -39,11 +39,16 @@ string Cartridge3EPlusWidget::description()
   const uInt16 numRomBanks = myCart.romBankCount();
   const uInt16 numRamBanks = myCart.ramBankCount();
 
-  info << "3E+ cartridge - (1" << ELLIPSIS << "64K ROM + RAM)\n"
+  info << "3E+ cartridge - (1" << ELLIPSIS << "512K ROM + RAM)\n"
     << "  " << numRomBanks << " 1K ROM banks + " << numRamBanks << " 512b RAM banks\n"
     << "  mapped into four segments\n"
        "ROM bank & segment selected by writing to $3F\n"
        "RAM bank & segment selected by writing to $3E\n"
+    << (myCart3EP.myHasOuterBanks
+       ? "Upper ROM bank bits selected by writing to $2F\n"
+         "Upper RAM bank bits selected by writing to $2E\n"
+       : "")
+    <<
        "  Lower 512b of segment for read access\n"
        "  Upper 512b of segment for write access\n"
        "Startup bank = -1/-1/-1/0 (ROM)\n";
@@ -84,8 +89,17 @@ void Cartridge3EPlusWidget::bankSelect(int& ypos)
 
     xpos += _font.getMaxCharWidth() * 2;
 
-    CartridgeEnhancedWidget::bankList(std::max(myCart.romBankCount(), myCart.ramBankCount()),
-                                      seg, items, width);
+    // One list for both types, the type is selected separately
+    const int numBanks = std::max(myCart.romBankCount(), myCart.ramBankCount());
+    for(int bank = 0; bank < numBanks; ++bank)
+    {
+      ostringstream buf;
+
+      buf << (bank < 10 ? " #" : "#") << std::dec << bank;
+      VarList::push_back(items, buf.view());
+      width = std::max(width, _font.getStringWidth(buf.view()));
+    }
+
     myBankWidgets[seg] =
       new PopUpWidget(_boss, _font, xpos, ypos - 2, width,
                       myLineHeight, items, "Bank ", 0, kBankChanged);
@@ -139,6 +153,21 @@ void Cartridge3EPlusWidget::bankSelect(int& ypos)
 
     ypos += myLineHeight + VGAP * 4;
   }
+
+  if(myCart3EP.myHasOuterBanks)
+  {
+    const auto addOuter = [&](string_view text) {
+      const auto* t = new StaticTextWidget(_boss, _font, 2, ypos + 2, text);
+      auto* w = new EditTextWidget(_boss, _font, t->getRight(), ypos,
+                                   4 * _font.getMaxCharWidth(), myLineHeight, "");
+      w->setEditable(false, true);
+      ypos += myLineHeight + VGAP;
+      return w;
+    };
+    myRomOuterState = addOuter("ROM outer bank ($2F) ");
+    myRamOuterState = addOuter("RAM outer bank ($2E) ");
+    ypos += VGAP * 3;
+  }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -173,7 +202,7 @@ void Cartridge3EPlusWidget::handleCommand(CommandSender* sender,
          myBankType[segment]->getSelected() < 0)
         return;
 
-      const uInt8 bank = myBankWidgets[segment]->getSelected();
+      const uInt16 bank = myBankWidgets[segment]->getSelected();
 
       myCart.unlockHotspots();
 
@@ -206,14 +235,15 @@ void Cartridge3EPlusWidget::updateUIState()
     if(bank >= myCart.romBankCount()) // was RAM mapped here?
     {
       const uInt16 ramBank = bank - myCart.romBankCount();
+      const uInt32 offset = static_cast<uInt32>(ramBank) << myCart3EP.myRamBankShift;
 
       buf << "RAM @ $" << Common::Base::HEX4
-          << (ramBank << myCart3EP.myBankShift) << " (R)";
+          << offset << " (R)";
       myBankState[bank_off]->setText(buf.view());
 
       buf.str("");
       buf << "RAM @ $" << Common::Base::HEX4
-        << ((ramBank << myCart3EP.myBankShift) + myCart3EP.myBankSize) << " (W)";
+        << offset << " (W)";
       myBankState[bank_off + 1]->setText(buf.view());
 
       myBankWidgets[seg]->setSelectedIndex(ramBank);
@@ -227,12 +257,18 @@ void Cartridge3EPlusWidget::updateUIState()
 
       buf.str("");
       buf << "ROM @ $" << Common::Base::HEX4
-        << ((bank << myCart3EP.myBankShift) + myCart3EP.myBankSize);
+        << ((bank << myCart3EP.myBankShift) + (myCart3EP.myBankSize >> 1));
       myBankState[bank_off + 1]->setText(buf.view());
 
       myBankWidgets[seg]->setSelectedIndex(bank);
       myBankType[seg]->setSelected("ROM");
     }
+  }
+
+  if(myCart3EP.myHasOuterBanks)
+  {
+    myRomOuterState->setText(std::to_string(myCart3EP.myRomOuter));
+    myRamOuterState->setText(std::to_string(myCart3EP.myRamOuter));
   }
 }
 

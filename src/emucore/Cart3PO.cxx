@@ -22,7 +22,7 @@
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 Cartridge3PO::Cartridge3PO(const ByteBuffer& image, size_t size,
                              string_view md5, const Settings& settings)
-  : Cartridge3EPlus(image, size, md5, settings)
+  : Cartridge3EPlus(image, size, md5, settings, 0, false)
 {
 }
 

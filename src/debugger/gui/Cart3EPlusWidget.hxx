@@ -56,6 +56,10 @@ class Cartridge3EPlusWidget : public CartridgeEnhancedWidget
     std::array<ButtonWidget*, 4> myBankCommit{nullptr};
     std::array<EditTextWidget*, 8> myBankState{nullptr};
 
+    // Only for ROM images with outer banks
+    EditTextWidget* myRomOuterState{nullptr};
+    EditTextWidget* myRamOuterState{nullptr};
+
     enum {
       kRomRamChanged = 'rrCh',
       kChangeBank = 'chBk',
