@@ -1,7 +1,7 @@
 # Stella 7.0c, Newbroo Games build
 
 This branch (`newbroo-7.0c`) is Stella 7.0c with additions by Newbroo Games;
-it reports its version as `7.0c-nb4`. It is not an official Stella release, and the Stella Team does not support
+it reports its version as `7.0c-nb5`. It is not an official Stella release, and the Stella Team does not support
 it. Please report problems with this build at
 [Newbroo-Games/stella](https://github.com/Newbroo-Games/stella/issues), not on
 the Stella issue tracker.
@@ -10,17 +10,19 @@ Added to 7.0c:
 
 | Addition | What it is | Spec |
 |---|---|---|
-| 3PO | 3E+ with an outer bank register: up to 16MB of ROM, every 3E+ game runs unchanged | coming |
+| 3PO | 3E+ with two outer bank registers, `$2F` for ROM and `$2E` for RAM: up to 16MB of ROM and 8MB of RAM, every 3E+ game runs unchanged | coming |
 | 3E+ to 512K | 3E+ games over 64K: `$2F` and `$2E` hold the upper bits of the ROM and RAM bank, for up to 512K of ROM and 256K of RAM; games up to 64K run as before | `src/emucore/Cart3EPlus.hxx` |
 | Bigger files | a ROM file of any type may be up to 16MB (7.0c: 512K) | |
 | `-rawstream <file\|->` | every frame, audio sample and the console RAM, raw, for outside tools | [docs/rawstream.md](docs/rawstream.md) |
 | `-inputscript <file>` | joystick and console switch input at given frames, the same in every run | `src/emucore/InputScript.hxx` |
 | 3EX fix | 3EX RAM banks at 64K and above no longer land on lower banks (stella-emu/stella#1177) | |
 | CDF fast fetch fix | CDF, CDFJ and CDFJ+ override an `LDA #` (`LDX #`, `LDY #`) operand only when it is read on the bus cycle right after the `$A9` (`$A2`, `$A0`), as the cart does; an operand byte of `$A9` followed by a zero-page access no longer turns the next opcode into a stream byte (reported by Andrew Davie, 2026-10) | `src/emucore/CartCDF.cxx` |
+| DPC+ fast fetch fix | the same fault in DPC+, fixed the way Stella 8.0 does it (stella-emu/stella#745) | `src/emucore/CartDPCPlus.cxx` |
 | ELF two-core mode | an ELF that defines `const uint32_t newbroo_elf_cores = 2;` may queue a whole frame ahead and think while the picture streams (a cart whose second core feeds the bus); developer settings report a queue that runs dry | `src/emucore/CartELF.hxx` |
 | `-elf.jit <1\|0>` | in player settings (on by default), an ELF's ARM code runs under [Unicorn](https://github.com/unicorn-engine/unicorn) (GPL-2.0) when `unicorn.dll` is beside Stella: about six times as fast as the interpreter, with no ARM speed limit; developer settings keep the interpreter and `dev.arm.mips` for timing | `src/emucore/elf/ElfJit.hxx` |
 
-Everything else is Stella 7.0c as released.
+Everything else is Stella 7.0c as released. [CHANGELOG.md](CHANGELOG.md) has the
+whole list, and what Stella's `master` has that this build doesn't.
 
 ## Getting it
 
