@@ -40,16 +40,17 @@ string Cartridge3POWidget::description()
   const uInt16 numRomBanks = myCart.romBankCount();
   const uInt16 numRamBanks = myCart.ramBankCount();
 
-  info << "3PO cartridge - (3E+ with an outer bank, 1K" << ELLIPSIS
-       << "16MB ROM + RAM)\n"
+  info << "3PO cartridge - (3E+ with outer banks, 1K" << ELLIPSIS
+       << "16MB ROM + 32K" << ELLIPSIS << "8MB RAM)\n"
     << "  " << numRomBanks << " 1K ROM banks + " << numRamBanks << " 512b RAM banks\n"
     << "  mapped into four segments\n"
        "Outer bank (bank / 64) selected by writing to $2F\n"
        "ROM bank % 64 & segment selected by writing to $3F\n"
-       "RAM bank & segment selected by writing to $3E\n"
+       "RAM outer bank (bank / 64) selected by writing to $2E\n"
+       "RAM bank % 64 & segment selected by writing to $3E\n"
        "  Lower 512b of segment for read access\n"
        "  Upper 512b of segment for write access\n"
-       "Startup bank = -1/-1/-1/0 (ROM), outer bank 0\n";
+       "Startup bank = -1/-1/-1/0 (ROM), outer banks 0\n";
 
   // Eventually, we should query this from the debugger/disassembler
   uInt16 start = (image[0x400 - 3] << 8) | image[0x400 - 4];
@@ -149,6 +150,13 @@ void Cartridge3POWidget::bankSelect(int& ypos)
                                     _w - xoffset - 10, myLineHeight, "");
   myOuterState->setEditable(false, true);
   ypos += myLineHeight + VGAP * 4;
+
+  // The RAM outer register: the RAM bank numbers the next writes to $3E reach
+  new StaticTextWidget(_boss, _font, 2, ypos + 2, "RAM outer ($2E) ");
+  myRamOuterState = new EditTextWidget(_boss, _font, xoffset, ypos,
+                                       _w - xoffset - 10, myLineHeight, "");
+  myRamOuterState->setEditable(false, true);
+  ypos += myLineHeight + VGAP * 4;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -216,15 +224,18 @@ void Cartridge3POWidget::updateUIState()
 
     if(bank >= myCart.romBankCount()) // was RAM mapped here?
     {
+      // The RAM bank's number and where it starts in the cart RAM (512
+      // bytes a bank: past $FFFF it takes more than four digits)
       const uInt16 ramBank = bank - myCart.romBankCount();
+      const uInt32 ramOffset = static_cast<uInt32>(ramBank) << 9;
 
-      buf << "RAM @ $" << Common::Base::HEX4
-          << (ramBank << myCart3PO.myBankShift) << " (R)";
+      buf << "RAM #" << std::dec << ramBank << " @ $" << Common::Base::HEX4
+          << ramOffset << " (R)";
       myBankState[bank_off]->setText(buf.view());
 
       buf.str("");
-      buf << "RAM @ $" << Common::Base::HEX4
-        << ((ramBank << myCart3PO.myBankShift) + myCart3PO.myBankSize) << " (W)";
+      buf << "RAM #" << std::dec << ramBank << " @ $" << Common::Base::HEX4
+          << ramOffset << " (W)";
       myBankState[bank_off + 1]->setText(buf.view());
 
       myBankWidgets[seg]->setSelectedIndex(ramBank);
@@ -254,6 +265,14 @@ void Cartridge3POWidget::updateUIState()
       << ": $3F picks ROM #" << std::dec << (first % myCart.romBankCount())
       << "-" << ((first + 63) % myCart.romBankCount());
   myOuterState->setText(buf.view());
+
+  buf.str("");
+  const uInt32 ramFirst = myCart3PO.ramOuter() * 64U;
+
+  buf << "$" << Common::Base::HEX2 << static_cast<int>(myCart3PO.ramOuter())
+      << ": $3E picks RAM #" << std::dec << (ramFirst % myCart.ramBankCount())
+      << "-" << ((ramFirst + 63) % myCart.ramBankCount());
+  myRamOuterState->setText(buf.view());
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -

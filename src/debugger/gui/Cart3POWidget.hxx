@@ -60,6 +60,7 @@ class Cartridge3POWidget : public CartridgeEnhancedWidget
     std::array<ButtonWidget*, 4> myBankCommit{nullptr};
     std::array<EditTextWidget*, 8> myBankState{nullptr};
     EditTextWidget* myOuterState{nullptr};
+    EditTextWidget* myRamOuterState{nullptr};
 
     enum {
       kRomRamChanged = 'rrCh',
