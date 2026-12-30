@@ -221,6 +221,8 @@ class CartridgeDPCPlus : public CartridgeARM
     void callFunction(uInt8 value);
 
   private:
+    static constexpr uInt16 LDA_OVERRIDE_INACTIVE = 0xFFFF;
+
     // The ROM image and size
     ByteBuffer myImage;
     size_t mySize{0};
@@ -258,8 +260,11 @@ class CartridgeDPCPlus : public CartridgeARM
     // The Fast Fetcher Enabled flag
     bool myFastFetch{false};
 
-    // Flags that last byte peeked was A9 (LDA #)
-    bool myLDAimmediate{false};
+    // Address of #value if last byte peeked was A9 (LDA #)
+    uInt16 myLDAimmediateOperandAddress{LDA_OVERRIDE_INACTIVE};
+
+    // System cycle of that peek; the driver only accepts #value on the next one
+    uInt64 myLDAarmCycle{0};
 
     // Parameter for special functions
     std::array<uInt8, 8> myParameter{};

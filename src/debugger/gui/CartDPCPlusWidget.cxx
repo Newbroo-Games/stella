@@ -312,7 +312,8 @@ void CartridgeDPCPlusWidget::loadConfig()
       myCart.myRandomNumber != myOldState.random);
 
   myFastFetch->setState(myCart.myFastFetch);
-  myIMLDA->setState(myCart.myLDAimmediate);
+  myIMLDA->setState(myCart.myLDAimmediateOperandAddress !=
+                    CartridgeDPCPlus::LDA_OVERRIDE_INACTIVE);
 
   CartridgeARMWidget::loadConfig();
 }
